@@ -32,6 +32,19 @@ PASTE_URL_RE = re.compile(
 )
 
 
+def output_dir():
+    """Folder for auto-saved link files: next to the .exe when frozen, else next to this script."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def append_link_to_file(path, link):
+    """Append one link followed by an empty line."""
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(link + "\n\n")
+
+
 def extract_ff_links(text):
     """Pull unique fuckingfast.co URLs from HTML, markdown, or plain text."""
     links = []
@@ -934,6 +947,8 @@ class FitgirlExtractorApp:
         browser_executable = browser["path"]
         browser_engine = browser["engine"]
         browser_name = browser["label"]
+        save_path = os.path.join(output_dir(), time.strftime("ff_links_%Y-%m-%d_%H-%M-%S.txt"))
+        saved_count = 0
         print(f"EXTRACTION START: {total} links, browser={browser_name} ({browser_engine}) -> {browser_executable}")
         self.root.after(0, self.update_ui, f"Initializing using {browser_name} to bypass Cloudflare...", 0, total)
         
@@ -1080,6 +1095,11 @@ class FitgirlExtractorApp:
                         direct_url = extract_one(driver, link, filename)
                         if direct_url:
                             self.root.after(0, self.update_ui, None, i, None, direct_url)
+                            try:
+                                append_link_to_file(save_path, direct_url)
+                                saved_count += 1
+                            except OSError as save_err:
+                                print(f"SAVE ERROR: {save_err}")
                         else:
                             self.root.after(0, self.update_ui, None, i, None, f"# FAILED: {filename} ({link})")
                         break
@@ -1095,7 +1115,12 @@ class FitgirlExtractorApp:
                         self.root.after(0, self.update_ui, None, i, None, f"# ERROR: {str(e)} -> {filename}")
                         break
             else:
-                self.root.after(0, self.update_ui, f"Extraction complete! Processed {total} links.")
+                if saved_count:
+                    done_msg = f"Extraction complete! Saved {saved_count}/{total} links to {save_path}"
+                else:
+                    done_msg = f"Extraction complete! Processed {total} links (none succeeded, nothing saved)."
+                print(done_msg)
+                self.root.after(0, self.update_ui, done_msg)
             
         except Exception as e:
             print(f"CRITICAL ERROR: {e}")
